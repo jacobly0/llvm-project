@@ -86,6 +86,7 @@ enum LLVMConstants : uint32_t {
   DWARF_VENDOR_PGI,
   DWARF_VENDOR_SUN,
   DWARF_VENDOR_UPC,
+  DWARF_VENDOR_ZIG,
   ///\}
 };
 
@@ -894,6 +895,11 @@ enum DiscriminantList {
   DW_DSC_range = 0x01
 };
 
+enum ZigPointerSize {
+#define HANDLE_DW_ZIG_PTRSIZE(ID, NAME) DW_ZIG_PTRSIZE_##NAME = ID,
+#include "llvm/BinaryFormat/Dwarf.def"
+};
+
 /// Line Number Standard Opcode Encodings.
 enum LineNumberOps : uint8_t {
 #define HANDLE_DW_LNS(ID, NAME) DW_LNS_##NAME = ID,
@@ -902,7 +908,7 @@ enum LineNumberOps : uint8_t {
 
 /// Line Number Extended Opcode Encodings.
 enum LineNumberExtendedOps {
-#define HANDLE_DW_LNE(ID, NAME) DW_LNE_##NAME = ID,
+#define HANDLE_DW_LNE(ID, NAME, VERSION, VENDOR) DW_LNE_##NAME = ID,
 #include "llvm/BinaryFormat/Dwarf.def"
   DW_LNE_lo_user = 0x80,
   DW_LNE_hi_user = 0xff
@@ -1132,6 +1138,7 @@ LLVM_ABI StringRef FormatString(bool IsDWARF64);
 LLVM_ABI StringRef RLEString(unsigned RLE);
 LLVM_ABI StringRef MemorySpaceString(unsigned MS);
 LLVM_ABI StringRef AddressSpaceString(unsigned AS, const llvm::Triple &TT);
+LLVM_ABI StringRef ZigPointerSizeString(unsigned ZPS);
 /// @}
 
 /// \defgroup DwarfConstantsParsing Dwarf constants parsing functions

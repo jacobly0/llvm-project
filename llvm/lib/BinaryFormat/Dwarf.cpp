@@ -713,7 +713,7 @@ StringRef llvm::dwarf::LNExtendedString(unsigned Encoding) {
   switch (Encoding) {
   default:
     return StringRef();
-#define HANDLE_DW_LNE(ID, NAME)                                                \
+#define HANDLE_DW_LNE(ID, NAME, VERSION, VENDOR)                               \
   case DW_LNE_##NAME:                                                          \
     return "DW_LNE_" #NAME;
 #include "llvm/BinaryFormat/Dwarf.def"
@@ -938,6 +938,8 @@ StringRef llvm::dwarf::AttributeValueString(uint16_t Attr, unsigned Val) {
     return MemorySpaceString(Val);
   case DW_AT_language_name:
     return SourceLanguageNameString(static_cast<SourceLanguageName>(Val));
+  case DW_AT_ZIG_pointer_size:
+    return ZigPointerSizeString(Val);
   }
 
   return StringRef();
@@ -1129,6 +1131,17 @@ StringRef llvm::dwarf::AddressSpaceString(unsigned AS, const llvm::Triple &TT) {
 #include "llvm/BinaryFormat/Dwarf.def"
 
   return "";
+}
+
+StringRef llvm::dwarf::ZigPointerSizeString(unsigned ZPS) {
+  switch (ZPS) {
+  default:
+    return StringRef();
+#define HANDLE_DW_ZIG_PTRSIZE(ID, NAME)                                        \
+  case DW_ZIG_PTRSIZE_##NAME:                                                  \
+    return "DW_ZIG_PTRSIZE_" #NAME;
+#include "llvm/BinaryFormat/Dwarf.def"
+  }
 }
 
 StringRef (*const llvm::dwarf::EnumTraits<Tag>::StringFn)(unsigned) = TagString;

@@ -708,10 +708,17 @@ bool SearchFilterByModuleListAndCU::CompUnitPasses(FileSpec &fileSpec) {
 }
 
 bool SearchFilterByModuleListAndCU::CompUnitPasses(CompileUnit &compUnit) {
-  bool in_cu_list = m_cu_spec_list.FindFileIndex(0, compUnit.GetPrimaryFile(),
-                                                 false) != UINT32_MAX;
-  if (!in_cu_list)
-    return false;
+  switch (compUnit.GetLanguage()) {
+  default:
+    if (m_cu_spec_list.FindFileIndex(0, compUnit.GetPrimaryFile(), false) ==
+        UINT32_MAX)
+      return false;
+    break;
+  case eLanguageTypeZig:
+    // Zig compile units do not consist of a single primary source file, so we
+    // must let all of these through.
+    break;
+  }
 
   ModuleSP module_sp(compUnit.GetModule());
   if (!module_sp)
@@ -760,10 +767,6 @@ void SearchFilterByModuleListAndCU::Search(Searcher &searcher) {
       CompUnitSP cu_sp = module_sp->GetCompileUnitAtIndex(cu_idx);
       matchingContext.comp_unit = cu_sp.get();
       if (!matchingContext.comp_unit)
-        continue;
-      if (m_cu_spec_list.FindFileIndex(
-              0, matchingContext.comp_unit->GetPrimaryFile(), false) ==
-          UINT32_MAX)
         continue;
       shouldContinue = DoCUIteration(module_sp, matchingContext, searcher);
       if (shouldContinue == Searcher::eCallbackReturnStop)
