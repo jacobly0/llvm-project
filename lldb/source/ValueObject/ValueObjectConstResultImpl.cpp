@@ -80,12 +80,15 @@ ValueObject *ValueObjectConstResultImpl::CreateChildAtIndex(size_t idx) {
   // value lives in memory, so the children live addresses aren't
   // offsets from that value, they are just other load addresses that
   // are recorded in the Value of the child ValueObjects.
-  if (m_live_address != LLDB_INVALID_ADDRESS && !compiler_type.IsPointerType())
-    child_live_addr = m_live_address + child.byte_offset;
+  if (m_live_address != LLDB_INVALID_ADDRESS &&
+      !compiler_type.IsPointerType()) {
+    assert(child.bit_offset % 8 == 0 && "bit offsets are not implemented");
+    child_live_addr = m_live_address + child.bit_offset / 8;
+  }
 
   return new ValueObjectConstResultChild(
-      *m_impl_backend, child.type, std::move(child.name), child.byte_size,
-      child.byte_offset, child.bitfield_bit_size, child.bitfield_bit_offset,
+      *m_impl_backend, child.type, std::move(child.name), child.bit_size,
+      child.bit_offset, child.bitfield_bit_size, child.bitfield_bit_offset,
       child.is_base_class, child.is_deref_of_parent, child_live_addr,
       child.language_flags);
 }
@@ -120,7 +123,7 @@ ValueObjectConstResultImpl::CreateSyntheticArrayMember(size_t idx) {
   }
   ChildTypeInfo &child = *child_or_err;
 
-  child.byte_offset += child.byte_size * idx;
+  child.bit_offset += child.bit_size * idx;
 
   lldb::addr_t child_live_addr = LLDB_INVALID_ADDRESS;
   // Transfer the live address (with offset) to the child.  But if
@@ -128,11 +131,14 @@ ValueObjectConstResultImpl::CreateSyntheticArrayMember(size_t idx) {
   // value lives in memory, so the children live addresses aren't
   // offsets from that value, they are just other load addresses that
   // are recorded in the Value of the child ValueObjects.
-  if (m_live_address != LLDB_INVALID_ADDRESS && !compiler_type.IsPointerType())
-    child_live_addr = m_live_address + child.byte_offset;
+  if (m_live_address != LLDB_INVALID_ADDRESS &&
+      !compiler_type.IsPointerType()) {
+    assert(child.bit_offset % 8 == 0 && "bit offsets are not implemented");
+    child_live_addr = m_live_address + child.bit_offset / 8;
+  }
   return new ValueObjectConstResultChild(
-      *m_impl_backend, child.type, std::move(child.name), child.byte_size,
-      child.byte_offset, child.bitfield_bit_size, child.bitfield_bit_offset,
+      *m_impl_backend, child.type, std::move(child.name), child.bit_size,
+      child.bit_offset, child.bitfield_bit_size, child.bitfield_bit_offset,
       child.is_base_class, child.is_deref_of_parent, child_live_addr,
       child.language_flags);
 }

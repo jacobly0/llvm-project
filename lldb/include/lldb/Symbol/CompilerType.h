@@ -47,7 +47,7 @@ public:
                lldb::opaque_compiler_type_t type);
 
   /// This is a minimal wrapper of a TypeSystem shared pointer as
-  /// returned by CompilerType which conventien dyn_cast support.
+  /// returned by CompilerType with convenient dyn_cast support.
   class TypeSystemSPWrapper {
     lldb::TypeSystemSP m_typesystem_sp;
 
@@ -56,19 +56,26 @@ public:
     TypeSystemSPWrapper(lldb::TypeSystemSP typesystem_sp)
         : m_typesystem_sp(typesystem_sp) {}
 
-    template <class TypeSystemType> bool isa_and_nonnull() {
+    template <class TypeSystemType> bool isa_and_present() {
       if (auto *ts = m_typesystem_sp.get())
         return llvm::isa<TypeSystemType>(ts);
       return false;
     }
+    template <class TypeSystemType> bool isa_and_nonnull() {
+      return isa_and_present<TypeSystemType>();
+    }
 
     /// Return a shared_ptr<TypeSystemType> if dyn_cast succeeds.
     template <class TypeSystemType>
-    std::shared_ptr<TypeSystemType> dyn_cast_or_null() {
-      if (isa_and_nonnull<TypeSystemType>())
+    std::shared_ptr<TypeSystemType> dyn_cast_if_present() {
+      if (isa_and_present<TypeSystemType>())
         return std::shared_ptr<TypeSystemType>(
             m_typesystem_sp, llvm::cast<TypeSystemType>(m_typesystem_sp.get()));
       return nullptr;
+    }
+    template <class TypeSystemType>
+    std::shared_ptr<TypeSystemType> dyn_cast_or_null() {
+      return dyn_cast_if_present<TypeSystemType>();
     }
 
     explicit operator bool() const {
@@ -120,12 +127,16 @@ public:
 
   bool IsValid() const { return (bool)*this; }
 
+  bool IsTypeType() const;
+
   bool IsArrayType(CompilerType *element_type = nullptr,
                    uint64_t *size = nullptr,
                    bool *is_incomplete = nullptr) const;
 
   bool IsVectorType(CompilerType *element_type = nullptr,
                     uint64_t *size = nullptr) const;
+
+  bool IsIndexableType(bool *is_incomplete = nullptr) const;
 
   bool IsAggregateType() const;
 
@@ -458,7 +469,7 @@ public:
 
   llvm::Expected<CompilerType>
   GetDereferencedType(ExecutionContext *exe_ctx, std::string &deref_name,
-                      uint32_t &deref_byte_size, int32_t &deref_byte_offset,
+                      uint64_t &deref_bit_size, int64_t &deref_bit_offset,
                       ValueObject *valobj, uint64_t &language_flags) const;
 
   /// Get the child at \p idx, such as a field, a base class or a pointee.
@@ -488,7 +499,13 @@ public:
                                 bool omit_empty_base_classes,
                                 std::vector<uint32_t> &child_indexes) const;
 
+  ValueObject *GetStringPointer(ValueObject *valobj, uint64_t *length = nullptr,
+                                char *terminator = nullptr) const;
+
   CompilerType GetDirectNestedTypeWithName(llvm::StringRef name) const;
+
+  lldb::ValueObjectSP
+  CreateValueFromType(ExecutionContextScope *exe_scope) const;
 
   /// Return the number of template arguments the type has.
   /// If expand_pack is true, then variadic argument packs are automatically
@@ -582,8 +599,8 @@ struct CompilerType::IntegralTemplateArgument {
 struct ChildTypeInfo {
   CompilerType type;
   std::string name;
-  uint32_t byte_size = 0;
-  int32_t byte_offset = 0;
+  uint64_t bit_size = 0;
+  int64_t bit_offset = 0;
   uint32_t bitfield_bit_size = 0;
   uint32_t bitfield_bit_offset = 0;
   bool is_base_class = false;

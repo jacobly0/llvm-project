@@ -508,7 +508,7 @@ public:
 
   CompilerType GetPointerDiffType(bool is_signed) override;
 
-  CompilerType GetSizeType() override;
+  CompilerType GetSizeType(bool is_signed) override;
 
   // Floating point functions
 
@@ -619,9 +619,14 @@ public:
   bool Verify(lldb::opaque_compiler_type_t type) override;
 #endif
 
+  bool IsTypeType(lldb::opaque_compiler_type_t type) override { return false; }
+
   bool IsArrayType(lldb::opaque_compiler_type_t type,
                    CompilerType *element_type, uint64_t *size,
                    bool *is_incomplete) override;
+
+  bool IsIndexableType(lldb::opaque_compiler_type_t type,
+                       bool *is_incomplete) override;
 
   bool IsVectorType(lldb::opaque_compiler_type_t type,
                     CompilerType *element_type, uint64_t *size) override;
@@ -827,8 +832,9 @@ public:
   const llvm::fltSemantics &GetFloatTypeSemantics(size_t byte_size,
                                                   lldb::Format format) override;
 
-  llvm::Expected<uint64_t> GetByteSize(lldb::opaque_compiler_type_t type,
-                                       ExecutionContextScope *exe_scope) {
+  llvm::Expected<uint64_t>
+  GetByteSize(lldb::opaque_compiler_type_t type,
+              ExecutionContextScope *exe_scope) override {
     auto bit_size_or_err = GetBitSize(type, exe_scope);
     if (!bit_size_or_err)
       return bit_size_or_err.takeError();
@@ -892,7 +898,7 @@ public:
   llvm::Expected<CompilerType>
   GetDereferencedType(lldb::opaque_compiler_type_t type,
                       ExecutionContext *exe_ctx, std::string &deref_name,
-                      uint32_t &deref_byte_size, int32_t &deref_byte_offset,
+                      uint64_t &deref_bit_size, int64_t &deref_bit_offset,
                       ValueObject *valobj, uint64_t &language_flags) override;
 
   llvm::Expected<ChildTypeInfo>
@@ -920,6 +926,10 @@ public:
                                 bool omit_empty_base_classes,
                                 std::vector<uint32_t> &child_indexes) override;
 
+  ValueObject *GetStringPointer(lldb::opaque_compiler_type_t type,
+                                ValueObject *valobj, uint64_t *length,
+                                char *terminator) override;
+
   CompilerType GetDirectNestedTypeWithName(lldb::opaque_compiler_type_t type,
                                            llvm::StringRef name) override;
 
@@ -937,7 +947,7 @@ public:
   GetIntegralTemplateArgument(lldb::opaque_compiler_type_t type, size_t idx,
                               bool expand_pack) override;
 
-  CompilerType GetTypeForFormatters(void *type) override;
+  CompilerType GetTypeForFormatters(lldb::opaque_compiler_type_t type) override;
 
   bool IsPromotableIntegerType(lldb::opaque_compiler_type_t type) override;
 

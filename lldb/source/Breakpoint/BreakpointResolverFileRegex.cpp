@@ -20,15 +20,35 @@ using namespace lldb_private;
 
 // BreakpointResolverFileRegex:
 BreakpointResolverFileRegex::BreakpointResolverFileRegex(
-    const lldb::BreakpointSP &bkpt, RegularExpression regex,
-    const std::unordered_set<std::string> &func_names, bool exact_match)
+    const lldb::BreakpointSP &bkpt, const FileSpecList &source_file_list,
+    RegularExpression regex, const std::unordered_set<std::string> &func_names,
+    bool exact_match)
     : BreakpointResolver(bkpt, BreakpointResolver::FileRegexResolver),
-      m_regex(std::move(regex)), m_exact_match(exact_match),
-      m_function_names(func_names) {}
+      m_source_file_spec_list(source_file_list), m_regex(std::move(regex)),
+      m_exact_match(exact_match), m_function_names(func_names) {}
 
 BreakpointResolverSP BreakpointResolverFileRegex::CreateFromStructuredData(
     const StructuredData::Dictionary &options_dict, Status &error) {
   bool success;
+
+  // The file array is optional:
+  FileSpecList files_list;
+  StructuredData::Array *files_array;
+  success = options_dict.GetValueForKeyAsArray(GetKey(OptionNames::FileName),
+                                               files_array);
+  if (success && files_array) {
+    size_t num_files = files_array->GetSize();
+    for (size_t i = 0; i < num_files; i++) {
+      std::optional<llvm::StringRef> maybe_file =
+          files_array->GetItemAtIndexAsString(i);
+      if (!maybe_file) {
+        error = Status::FromErrorStringWithFormatv(
+            "BRFR::CFSD: Malformed element {0} in the files array.", i);
+        return nullptr;
+      }
+      files_list.Append(FileSpec(*maybe_file));
+    }
+  }
 
   llvm::StringRef regex_string;
   success = options_dict.GetValueForKeyAsString(
@@ -68,7 +88,7 @@ BreakpointResolverSP BreakpointResolverFileRegex::CreateFromStructuredData(
   }
 
   return std::make_shared<BreakpointResolverFileRegex>(
-      nullptr, std::move(regex), names_set, exact_match);
+      nullptr, files_list, std::move(regex), names_set, exact_match);
 }
 
 StructuredData::ObjectSP
@@ -76,6 +96,15 @@ BreakpointResolverFileRegex::SerializeToStructuredData() {
   StructuredData::DictionarySP options_dict_sp(
       new StructuredData::Dictionary());
 
+  if (!m_source_file_spec_list.IsEmpty()) {
+    StructuredData::ArraySP files_array_sp(new StructuredData::Array());
+    for (const FileSpec &file_spec : m_source_file_spec_list) {
+      StructuredData::StringSP item(
+          new StructuredData::String(file_spec.GetPath()));
+      files_array_sp->AddItem(item);
+    }
+    options_dict_sp->AddItem(GetKey(OptionNames::FileName), files_array_sp);
+  }
   options_dict_sp->AddStringItem(GetKey(OptionNames::RegexString),
                                  m_regex.GetText());
   options_dict_sp->AddBooleanItem(GetKey(OptionNames::ExactMatch),
@@ -86,7 +115,8 @@ BreakpointResolverFileRegex::SerializeToStructuredData() {
       StructuredData::StringSP item(new StructuredData::String(name));
       names_array_sp->AddItem(item);
     }
-    options_dict_sp->AddItem(GetKey(OptionNames::LineNumber), names_array_sp);
+    options_dict_sp->AddItem(GetKey(OptionNames::SymbolNameArray),
+                             names_array_sp);
   }
 
   return WrapOptionsDict(options_dict_sp);
@@ -102,49 +132,73 @@ Searcher::CallbackReturn BreakpointResolverFileRegex::SearchCallback(
   if (!cu)
     return eCallbackReturnContinue;
 
-  FileSpec cu_file_spec = cu->GetPrimaryFile();
-  std::vector<uint32_t> line_matches;
-  context.target_sp->GetSourceManager().FindLinesMatchingRegex(
-      std::make_shared<SupportFile>(cu_file_spec), m_regex, 1, UINT32_MAX,
-      line_matches);
+  LanguageType language = cu->GetLanguage();
 
-  uint32_t num_matches = line_matches.size();
-  for (uint32_t i = 0; i < num_matches; i++) {
-    SymbolContextList sc_list;
-    // TODO: Handle SourceLocationSpec column information
-    SourceLocationSpec location_spec(cu_file_spec, line_matches[i],
-                                     /*column=*/std::nullopt,
-                                     /*check_inlines=*/false, m_exact_match);
-    cu->ResolveSymbolContext(location_spec, eSymbolContextEverything, sc_list);
-    // Find all the function names:
-    if (!m_function_names.empty()) {
-      std::vector<size_t> sc_to_remove;
-      for (size_t i = 0; i < sc_list.GetSize(); i++) {
-        SymbolContext sc_ctx;
-        sc_list.GetContextAtIndex(i, sc_ctx);
-        std::string name =
-            sc_ctx
-                .GetFunctionName(
-                    Mangled::NamePreference::ePreferDemangledWithoutArguments)
-                .GetString();
-        if (!m_function_names.count(name)) {
-          sc_to_remove.push_back(i);
+  auto SearchFile = [&](SupportFileNSP file) {
+    std::vector<uint32_t> line_matches;
+    context.target_sp->GetSourceManager().FindLinesMatchingRegex(
+        file, m_regex, 1, UINT32_MAX, line_matches);
+
+    uint32_t num_matches = line_matches.size();
+    for (uint32_t i = 0; i < num_matches; i++) {
+      SymbolContextList sc_list;
+      // TODO: Handle SourceLocationSpec column information
+      SourceLocationSpec location_spec(
+          file->GetSpecOnly(), line_matches[i],
+          /*column=*/std::nullopt,
+          /*check_inlines=*/language == eLanguageTypeZig, m_exact_match);
+      cu->ResolveSymbolContext(location_spec, eSymbolContextEverything,
+                               sc_list);
+      // Find all the function names:
+      if (!m_function_names.empty()) {
+        std::vector<size_t> sc_to_remove;
+        for (size_t i = 0; i < sc_list.GetSize(); i++) {
+          SymbolContext sc_ctx;
+          sc_list.GetContextAtIndex(i, sc_ctx);
+          std::string name =
+              sc_ctx
+                  .GetFunctionName(
+                      Mangled::NamePreference::ePreferDemangledWithoutArguments)
+                  .GetString();
+          if (!m_function_names.count(name)) {
+            sc_to_remove.push_back(i);
+          }
+        }
+
+        if (!sc_to_remove.empty()) {
+          std::vector<size_t>::reverse_iterator iter;
+          std::vector<size_t>::reverse_iterator rend = sc_to_remove.rend();
+          for (iter = sc_to_remove.rbegin(); iter != rend; iter++) {
+            sc_list.RemoveContextAtIndex(*iter);
+          }
         }
       }
 
-      if (!sc_to_remove.empty()) {
-        std::vector<size_t>::reverse_iterator iter;
-        std::vector<size_t>::reverse_iterator rend = sc_to_remove.rend();
-        for (iter = sc_to_remove.rbegin(); iter != rend; iter++) {
-          sc_list.RemoveContextAtIndex(*iter);
-        }
-      }
+      const bool skip_prologue = true;
+
+      BreakpointResolver::SetSCMatchesByLine(filter, sc_list, skip_prologue,
+                                             m_regex.GetText());
     }
+  };
 
-    const bool skip_prologue = true;
-
-    BreakpointResolver::SetSCMatchesByLine(filter, sc_list, skip_prologue,
-                                           m_regex.GetText());
+  std::vector<SupportFileNSP> files;
+  switch (language) {
+  default:
+    SearchFile(cu->GetPrimarySupportFile());
+    break;
+  case eLanguageTypeZig: {
+    const SupportFileList &cu_files = cu->GetSupportFiles();
+    RealpathPrefixes realpath_prefixes =
+        context.target_sp->GetSourceRealpathPrefixes();
+    for (const FileSpec &source_file_spec : m_source_file_spec_list) {
+      for (size_t idx = 0;
+           (idx = cu_files.FindCompatibleIndex(
+                idx, source_file_spec, &realpath_prefixes)) != UINT32_MAX;
+           ++idx)
+        SearchFile(cu_files.GetSupportFileAtIndex(idx));
+    }
+    break;
+  }
   }
 
   return Searcher::eCallbackReturnContinue;
@@ -164,7 +218,8 @@ void BreakpointResolverFileRegex::Dump(Stream *s) const {}
 lldb::BreakpointResolverSP
 BreakpointResolverFileRegex::CopyForBreakpoint(BreakpointSP &breakpoint) {
   lldb::BreakpointResolverSP ret_sp(new BreakpointResolverFileRegex(
-      breakpoint, m_regex, m_function_names, m_exact_match));
+      breakpoint, m_source_file_spec_list, m_regex, m_function_names,
+      m_exact_match));
   return ret_sp;
 }
 

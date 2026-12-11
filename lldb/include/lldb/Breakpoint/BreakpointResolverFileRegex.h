@@ -23,7 +23,8 @@ namespace lldb_private {
 class BreakpointResolverFileRegex : public BreakpointResolver {
 public:
   BreakpointResolverFileRegex(
-      const lldb::BreakpointSP &bkpt, RegularExpression regex,
+      const lldb::BreakpointSP &bkpt, const FileSpecList &source_file_list,
+      RegularExpression regex,
       const std::unordered_set<std::string> &func_name_set, bool exact_match);
 
   static lldb::BreakpointResolverSP
@@ -59,6 +60,7 @@ public:
 
 protected:
   friend class Breakpoint;
+  FileSpecList m_source_file_spec_list;
   RegularExpression
       m_regex;        // This is the line expression that we are looking for.
   bool m_exact_match; // If true, then if the source we match is in a comment,

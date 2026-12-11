@@ -312,7 +312,7 @@ static bool GetVBaseBitOffset(VTableContextBase &vtable_ctx,
                               const ASTRecordLayout &record_layout,
                               const CXXRecordDecl *cxx_record_decl,
                               const CXXRecordDecl *base_class_decl,
-                              int32_t &bit_offset) {
+                              int64_t &bit_offset) {
   ExecutionContext exe_ctx(valobj.GetExecutionContextRef());
   Process *process = exe_ctx.GetProcessPtr();
   if (!process)
@@ -2512,12 +2512,13 @@ CompilerType TypeSystemClang::GetPointerDiffType(bool is_signed) {
   return GetType(getASTContext().getUnsignedPointerDiffType());
 }
 
-CompilerType TypeSystemClang::GetSizeType() {
+CompilerType TypeSystemClang::GetSizeType(bool is_signed) {
   // Check if builtin types are initialized.
   if (!getASTContext().VoidPtrTy)
     return {};
 
-  return GetType(getASTContext().getSizeType());
+  return GetType(is_signed ? getASTContext().getSignedSizeType()
+                           : getASTContext().getSizeType());
 }
 
 void TypeSystemClang::DumpDeclContextHiearchy(clang::DeclContext *decl_ctx) {
@@ -2996,6 +2997,12 @@ bool TypeSystemClang::IsArrayType(lldb::opaque_compiler_type_t type,
   if (is_incomplete)
     *is_incomplete = false;
   return false;
+}
+
+bool TypeSystemClang::IsIndexableType(lldb::opaque_compiler_type_t type,
+                                      bool *is_incomplete) {
+  return IsArrayType(type, nullptr, nullptr, is_incomplete) ||
+         IsVectorType(type, nullptr, nullptr);
 }
 
 bool TypeSystemClang::IsVectorType(lldb::opaque_compiler_type_t type,
@@ -4853,7 +4860,7 @@ TypeSystemClang::GetFloatTypeSemantics(size_t byte_size, lldb::Format format) {
     return ast.getFloatTypeSemantics(ast.HalfTy);
   else if (bit_size == ast.getTypeSize(ast.Float128Ty))
     return ast.getFloatTypeSemantics(ast.Float128Ty);
-  return llvm::APFloatBase::Bogus();
+  return llvm::APFloat::Bogus();
 }
 
 llvm::Expected<uint64_t>
@@ -6311,8 +6318,8 @@ uint32_t TypeSystemClang::GetNumPointeeChildren(clang::QualType type) {
 
 llvm::Expected<CompilerType> TypeSystemClang::GetDereferencedType(
     lldb::opaque_compiler_type_t type, ExecutionContext *exe_ctx,
-    std::string &deref_name, uint32_t &deref_byte_size,
-    int32_t &deref_byte_offset, ValueObject *valobj, uint64_t &language_flags) {
+    std::string &deref_name, uint64_t &deref_bit_size,
+    int64_t &deref_bit_offset, ValueObject *valobj, uint64_t &language_flags) {
   bool type_valid = IsPointerOrReferenceType(type, nullptr) ||
                     IsArrayType(type, nullptr, nullptr, nullptr);
   if (!type_valid)
@@ -6324,8 +6331,8 @@ llvm::Expected<CompilerType> TypeSystemClang::GetDereferencedType(
   if (!child)
     return child.takeError();
   deref_name = child->name;
-  deref_byte_size = child->byte_size;
-  deref_byte_offset = child->byte_offset;
+  deref_bit_size = child->bit_size;
+  deref_bit_offset = child->bit_offset;
   language_flags = child->language_flags;
   return child->type;
 }
@@ -6367,7 +6374,6 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
     return num_children_or_err.takeError();
 
   const bool idx_is_valid = idx < *num_children_or_err;
-  int32_t bit_offset;
   switch (parent_type_class) {
   case clang::Type::Builtin:
     if (!idx_is_valid)
@@ -6377,9 +6383,8 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
     case clang::BuiltinType::ObjCId:
     case clang::BuiltinType::ObjCClass:
       child.name = "isa";
-      child.byte_size =
-          getASTContext().getTypeSize(getASTContext().ObjCBuiltinClassTy) /
-          CHAR_BIT;
+      child.bit_size =
+          getASTContext().getTypeSize(getASTContext().ObjCBuiltinClassTy);
       return with_type(GetType(getASTContext().ObjCBuiltinClassTy));
 
     default:
@@ -6437,19 +6442,18 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
               if (vtable_ctx)
                 handled = GetVBaseBitOffset(*vtable_ctx, *valobj, record_layout,
                                             cxx_record_decl, base_class_decl,
-                                            bit_offset);
+                                            child.bit_offset);
             }
             if (!handled)
-              bit_offset = record_layout.getVBaseClassOffset(base_class_decl)
-                               .getQuantity() *
-                           8;
+              child.bit_offset =
+                  record_layout.getVBaseClassOffset(base_class_decl)
+                      .getQuantity() *
+                  8;
           } else
-            bit_offset = record_layout.getBaseClassOffset(base_class_decl)
-                             .getQuantity() *
-                         8;
+            child.bit_offset = record_layout.getBaseClassOffset(base_class_decl)
+                                   .getQuantity() *
+                               8;
 
-          // Base classes should be a multiple of 8 bits in size
-          child.byte_offset = bit_offset / 8;
           CompilerType base_class_clang_type = GetType(base_class->getType());
           child.name = base_class_clang_type.GetTypeName().AsCString("");
           auto size_or_err = base_class_clang_type.GetBitSize(get_exe_scope());
@@ -6462,7 +6466,7 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
 
           // Base classes bit sizes should be a multiple of 8 bits in size
           assert(base_class_clang_type_bit_size % 8 == 0);
-          child.byte_size = base_class_clang_type_bit_size / 8;
+          child.bit_size = base_class_clang_type_bit_size;
           child.is_base_class = true;
           return with_type(base_class_clang_type);
         }
@@ -6486,25 +6490,20 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
         // alignment (field_type_info.second) from the AST context.
         CompilerType field_clang_type = GetType(field->getType());
         assert(field_idx < record_layout.getFieldCount());
-        auto size_or_err = field_clang_type.GetByteSize(get_exe_scope());
+        auto size_or_err = field_clang_type.GetBitSize(get_exe_scope());
         if (!size_or_err)
           return llvm::joinErrors(
               llvm::createStringError("no size info for field"),
               size_or_err.takeError());
 
-        child.byte_size = *size_or_err;
-        const uint32_t child_bit_size = child.byte_size * 8;
+        child.bit_size = *size_or_err;
 
         // Figure out the field offset within the current struct/union/class
         // type
-        bit_offset = record_layout.getFieldOffset(field_idx);
+        child.bit_offset = record_layout.getFieldOffset(field_idx);
         if (FieldIsBitfield(*field, child.bitfield_bit_size)) {
-          child.bitfield_bit_offset = bit_offset % child_bit_size;
-          const uint32_t child_bit_offset =
-              bit_offset - child.bitfield_bit_offset;
-          child.byte_offset = child_bit_offset / 8;
-        } else {
-          child.byte_offset = bit_offset / 8;
+          child.bitfield_bit_offset = child.bit_offset % child.bit_size;
+          child.bit_offset -= child.bitfield_bit_offset;
         }
 
         return with_type(field_clang_type);
@@ -6551,7 +6550,7 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
             clang::TypeInfo ivar_type_info =
                 getASTContext().getTypeInfo(ivar_qual_type.getTypePtr());
 
-            child.byte_size = ivar_type_info.Width / 8;
+            child.bit_size = ivar_type_info.Width;
             child.is_base_class = true;
 
             return with_type(GetType(ivar_qual_type));
@@ -6581,7 +6580,7 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
           clang::TypeInfo ivar_type_info =
               getASTContext().getTypeInfo(ivar_qual_type.getTypePtr());
 
-          child.byte_size = ivar_type_info.Width / 8;
+          child.bit_size = ivar_type_info.Width;
 
           // Figure out the field offset within the current
           // struct/union/class type For ObjC objects, we can't trust the
@@ -6590,7 +6589,7 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
           // from the changing size of base classes that are newer than
           // this class. So if we have a process around that we can ask
           // about this object, do so.
-          child.byte_offset = LLDB_INVALID_IVAR_OFFSET;
+          bool handled = false;
           Process *process = nullptr;
           if (exe_ctx)
             process = exe_ctx->GetProcessPtr();
@@ -6599,21 +6598,17 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
                 ObjCLanguageRuntime::Get(*process);
             if (objc_runtime != nullptr) {
               CompilerType parent_ast_type = GetType(parent_qual_type);
-              child.byte_offset = objc_runtime->GetByteOffsetForIvar(
-                  parent_ast_type, ivar_decl->getNameAsString().c_str());
+              child.bit_offset =
+                  objc_runtime->GetByteOffsetForIvar(
+                      parent_ast_type, ivar_decl->getNameAsString().c_str()) *
+                  UINT64_C(8);
+              handled = true;
             }
           }
 
-          // Setting this to INT32_MAX to make sure we don't compute it
-          // twice...
-          bit_offset = INT32_MAX;
-
-          if (child.byte_offset ==
-              static_cast<int32_t>(LLDB_INVALID_IVAR_OFFSET)) {
-            bit_offset =
+          if (!handled)
+            child.bit_offset =
                 interface_layout.getFieldOffset(child_idx - superclass_idx);
-            child.byte_offset = bit_offset / 8;
-          }
 
           // Note, the ObjC Ivar Byte offset is just that, it doesn't
           // account for the bit offset of a bitfield within its
@@ -6622,11 +6617,7 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
           // bitfields from the layout.
 
           if (FieldIsBitfield(ivar_decl, child.bitfield_bit_size)) {
-            if (bit_offset == INT32_MAX)
-              bit_offset =
-                  interface_layout.getFieldOffset(child_idx - superclass_idx);
-
-            child.bitfield_bit_offset = bit_offset % 8;
+            child.bitfield_bit_offset = child.bit_offset % 8;
           }
           return with_type(GetType(ivar_qual_type));
         }
@@ -6652,10 +6643,10 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
 
       // We have a pointer to an simple type
       if (idx == 0 && pointee_clang_type.GetCompleteType()) {
-        auto size_or_err = pointee_clang_type.GetByteSize(get_exe_scope());
+        auto size_or_err = pointee_clang_type.GetBitSize(get_exe_scope());
         if (!size_or_err)
           return size_or_err.takeError();
-        child.byte_size = *size_or_err;
+        child.bit_size = *size_or_err;
         return with_type(pointee_clang_type);
       }
     }
@@ -6678,11 +6669,11 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
     ::snprintf(element_name, sizeof(element_name), "[%" PRIu64 "]",
                static_cast<uint64_t>(idx));
     child.name.assign(element_name);
-    auto size_or_err = element_type.GetByteSize(get_exe_scope());
+    auto size_or_err = element_type.GetBitSize(get_exe_scope());
     if (!size_or_err)
       return size_or_err.takeError();
-    child.byte_size = *size_or_err;
-    child.byte_offset = (int32_t)idx * (int32_t)child.byte_size;
+    child.bit_size = *size_or_err;
+    child.bit_offset = idx * child.bit_size;
     return with_type(element_type);
   }
   case clang::Type::ConstantArray:
@@ -6697,11 +6688,11 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
       return llvm::createStringError("cannot complete type");
 
     child.name = std::string(llvm::formatv("[{0}]", idx));
-    auto size_or_err = element_type.GetByteSize(get_exe_scope());
+    auto size_or_err = element_type.GetBitSize(get_exe_scope());
     if (!size_or_err)
       return size_or_err.takeError();
-    child.byte_size = *size_or_err;
-    child.byte_offset = (int32_t)idx * (int32_t)child.byte_size;
+    child.bit_size = *size_or_err;
+    child.bit_offset = idx * child.bit_size;
     return with_type(element_type);
   }
   case clang::Type::Pointer: {
@@ -6724,10 +6715,10 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
 
     // We have a pointer to an simple type
     if (idx == 0) {
-      auto size_or_err = pointee_clang_type.GetByteSize(get_exe_scope());
+      auto size_or_err = pointee_clang_type.GetBitSize(get_exe_scope());
       if (!size_or_err)
         return size_or_err.takeError();
-      child.byte_size = *size_or_err;
+      child.bit_size = *size_or_err;
       return with_type(pointee_clang_type);
     }
     break;
@@ -6752,10 +6743,10 @@ llvm::Expected<ChildTypeInfo> TypeSystemClang::GetChildAtIndex(
 
     // We have a pointer to an simple type
     if (idx == 0) {
-      auto size_or_err = pointee_clang_type.GetByteSize(get_exe_scope());
+      auto size_or_err = pointee_clang_type.GetBitSize(get_exe_scope());
       if (!size_or_err)
         return size_or_err.takeError();
-      child.byte_size = *size_or_err;
+      child.bit_size = *size_or_err;
       return with_type(pointee_clang_type);
     }
   } break;
@@ -7182,6 +7173,21 @@ TypeSystemClang::GetIndexOfChildWithName(lldb::opaque_compiler_type_t type,
   return llvm::createStringErrorV("type has no child named '{0}'", name);
 }
 
+ValueObject *
+TypeSystemClang::GetStringPointer(lldb::opaque_compiler_type_t type,
+                                  ValueObject *valobj, uint64_t *length,
+                                  char *terminator) {
+  if (length)
+    *length = UINT64_MAX;
+  if (terminator)
+    *terminator = '\0';
+  Flags type_flags(
+      GetTypeInfo(type, nullptr)); // disambiguate w.r.t. TypeFormatImpl::Flags
+  if (type_flags.Test(eTypeIsPointer) && !type_flags.Test(eTypeIsObjC))
+    return valobj;
+  return nullptr;
+}
+
 CompilerType
 TypeSystemClang::GetDirectNestedTypeWithName(lldb::opaque_compiler_type_t type,
                                              llvm::StringRef name) {
@@ -7419,7 +7425,8 @@ TypeSystemClang::GetIntegralTemplateArgument(lldb::opaque_compiler_type_t type,
   }
 }
 
-CompilerType TypeSystemClang::GetTypeForFormatters(void *type) {
+CompilerType
+TypeSystemClang::GetTypeForFormatters(lldb::opaque_compiler_type_t type) {
   if (type)
     return ClangUtil::RemoveFastQualifiers(CompilerType(weak_from_this(), type));
   return CompilerType();
@@ -8861,6 +8868,7 @@ bool TypeSystemClang::DumpTypeValue(
       // We are down to a scalar type that we just need to display.
       {
         uint32_t item_count = 1;
+        const llvm::fltSemantics *flt_semantics = nullptr;
         // A few formats, we might need to modify our size and count for
         // depending
         // on how we are trying to display the value...
@@ -8868,14 +8876,11 @@ bool TypeSystemClang::DumpTypeValue(
         default:
         case eFormatBoolean:
         case eFormatBinary:
-        case eFormatComplex:
         case eFormatCString: // null-terminated C strings
         case eFormatDecimal:
         case eFormatEnum:
         case eFormatHex:
         case eFormatHexUppercase:
-        case eFormatFloat:
-        case eFormatFloat128:
         case eFormatOctal:
         case eFormatOSType:
         case eFormatUnsigned:
@@ -8889,9 +8894,18 @@ bool TypeSystemClang::DumpTypeValue(
         case eFormatVectorOfUInt32:
         case eFormatVectorOfSInt64:
         case eFormatVectorOfUInt64:
+        case eFormatVectorOfUInt128:
+          break;
+
+        case eFormatFloat:
+        case eFormatFloat128:
+        case eFormatComplex:
+        case eFormatVectorOfFloat16:
         case eFormatVectorOfFloat32:
         case eFormatVectorOfFloat64:
-        case eFormatVectorOfUInt128:
+          flt_semantics = &GetFloatTypeSemantics(byte_size, format);
+          if (flt_semantics == &llvm::APFloat::Bogus())
+            flt_semantics = nullptr;
           break;
 
         case eFormatChar:
@@ -8917,7 +8931,7 @@ bool TypeSystemClang::DumpTypeValue(
         return DumpDataExtractor(data, &s, byte_offset, format, byte_size,
                                  item_count, UINT32_MAX, LLDB_INVALID_ADDRESS,
                                  bitfield_bit_size, bitfield_bit_offset,
-                                 exe_scope);
+                                 exe_scope, false, flt_semantics);
       }
       break;
     }

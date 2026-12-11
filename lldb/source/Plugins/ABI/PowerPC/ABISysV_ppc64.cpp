@@ -835,11 +835,12 @@ private:
         return ValueObjectSP();
       }
       const ChildTypeInfo &child = *child_or_err;
+      uint64_t child_byte_size = child.bit_size / 8;
       // NOTE: the offset returned by GetChildAtIndex() can't be used because
       //       it never considers alignment bytes between struct fields.
       LLDB_LOG(m_log, LOG_PREFIX "field={0}, size={1}", child.name,
-               child.byte_size);
-      if (!ExtractField(child.byte_size))
+               child_byte_size);
+      if (!ExtractField(child_byte_size))
         return ValueObjectSP();
     }
 

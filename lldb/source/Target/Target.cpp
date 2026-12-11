@@ -519,7 +519,7 @@ BreakpointSP Target::CreateSourceRegexBreakpoint(
   if (move_to_nearest_code == eLazyBoolCalculate)
     move_to_nearest_code = GetMoveToNearestCode() ? eLazyBoolYes : eLazyBoolNo;
   BreakpointResolverSP resolver_sp(new BreakpointResolverFileRegex(
-      nullptr, std::move(source_regex), function_names,
+      nullptr, *source_file_spec_list, std::move(source_regex), function_names,
       !static_cast<bool>(move_to_nearest_code)));
 
   return CreateBreakpoint(filter_sp, resolver_sp, internal, hardware, true);
@@ -2307,13 +2307,14 @@ size_t Target::ReadMemory(const Address &addr, void *dst, size_t dst_len,
 }
 
 size_t Target::ReadCStringFromMemory(const Address &addr, std::string &out_str,
-                                     Status &error, bool force_live_memory) {
+                                     Status &error, bool force_live_memory,
+                                     char terminator) {
   char buf[256];
   out_str.clear();
   Address address(addr);
   while (true) {
     size_t length = ReadCStringFromMemory(address, buf, sizeof(buf), error,
-                                          force_live_memory);
+                                          force_live_memory, terminator);
     if (length == 0)
       break;
     out_str.append(buf, length);
@@ -2328,7 +2329,7 @@ size_t Target::ReadCStringFromMemory(const Address &addr, std::string &out_str,
 
 size_t Target::ReadCStringFromMemory(const Address &addr, char *dst,
                                      size_t dst_max_len, Status &result_error,
-                                     bool force_live_memory) {
+                                     bool force_live_memory, char terminator) {
   size_t total_cstr_len = 0;
   if (dst && dst_max_len) {
     result_error.Clear();
@@ -2359,7 +2360,10 @@ size_t Target::ReadCStringFromMemory(const Address &addr, char *dst,
         dst[total_cstr_len] = '\0';
         break;
       }
-      const size_t len = strlen(curr_dst);
+      size_t len = bytes_read;
+      if (char *end = static_cast<char *>(
+              memchr(curr_dst, (unsigned char)terminator, bytes_read)))
+        len = end - curr_dst;
 
       total_cstr_len += len;
 

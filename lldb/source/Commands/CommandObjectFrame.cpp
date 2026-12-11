@@ -730,9 +730,15 @@ protected:
                 StackFrame::eExpressionPathOptionsInspectAnonymousUnions |
                 StackFrame::eExpressionPathOptionsAllowVarUpdates;
             lldb::VariableSP var_sp;
+            lldb::DILMode dil_mode = lldb::eDILModeFull;
+            if (frame->GuessLanguage().IsZig()) {
+              expr_path_options &=
+                  ~StackFrame::eExpressionPathOptionCheckPtrVsMember;
+              dil_mode = lldb::eDILModeZig;
+            }
             valobj_sp = frame->GetValueForVariableExpressionPath(
                 entry.ref(), m_varobj_options.use_dynamic, expr_path_options,
-                var_sp, error);
+                var_sp, error, dil_mode);
             // Check only the `error` argument, because doing
             // `valobj_sp->GetError()` will update the value and potentially
             // return a new error that happens during the update, even if

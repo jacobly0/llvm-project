@@ -530,8 +530,8 @@ ValueObject *ValueObject::CreateChildAtIndex(size_t idx) {
 
   ChildTypeInfo &child = *child_or_err;
   return new ValueObjectChild(
-      *this, child.type, std::move(child.name), child.byte_size,
-      child.byte_offset, child.bitfield_bit_size, child.bitfield_bit_offset,
+      *this, child.type, std::move(child.name), child.bit_size,
+      child.bit_offset, child.bitfield_bit_size, child.bitfield_bit_offset,
       child.is_base_class, child.is_deref_of_parent, eAddressTypeInvalid,
       child.language_flags);
 }
@@ -554,11 +554,11 @@ ValueObject *ValueObject::CreateSyntheticArrayMember(size_t idx) {
 
   if (child_or_err->type.IsValid()) {
     ChildTypeInfo &child = *child_or_err;
-    child.byte_offset += child.byte_size * idx;
+    child.bit_offset += child.bit_size * idx;
 
     return new ValueObjectChild(
-        *this, child.type, std::move(child.name), child.byte_size,
-        child.byte_offset, child.bitfield_bit_size, child.bitfield_bit_offset,
+        *this, child.type, std::move(child.name), child.bit_size,
+        child.bit_offset, child.bitfield_bit_size, child.bitfield_bit_offset,
         child.is_base_class, child.is_deref_of_parent, eAddressTypeInvalid,
         child.language_flags);
   }
@@ -1938,9 +1938,8 @@ ValueObjectSP ValueObject::GetSyntheticBitFieldChild(uint32_t from, uint32_t to,
       // one and cache it for any future reference.
       ValueObjectChild *synthetic_child = new ValueObjectChild(
           *this, GetCompilerType(), std::move(index_str),
-          llvm::expectedToOptional(GetByteSize()).value_or(0), 0,
-          bit_field_size, bit_field_offset, false, false, eAddressTypeInvalid,
-          0);
+          llvm::expectedToOptional(GetBitSize()).value_or(0), 0, bit_field_size,
+          bit_field_offset, false, false, eAddressTypeInvalid, 0);
 
       // Cache the value if we got one back...
       if (synthetic_child) {
@@ -1978,9 +1977,9 @@ ValueObjectSP ValueObject::GetSyntheticChildAtOffset(uint32_t offset,
       type.GetByteSize(exe_ctx.GetBestExecutionContextScope()));
   if (!size)
     return {};
-  ValueObjectChild *synthetic_child =
-      new ValueObjectChild(*this, type, std::move(name), *size, offset, 0, 0,
-                           false, false, eAddressTypeInvalid, 0);
+  ValueObjectChild *synthetic_child = new ValueObjectChild(
+      *this, type, std::move(name), *size * UINT64_C(8), offset * INT64_C(8), 0,
+      0, false, false, eAddressTypeInvalid, 0);
   if (synthetic_child) {
     AddSyntheticChild(synthetic_child->GetName(), synthetic_child);
     synthetic_child_sp = synthetic_child->GetSP();
@@ -2016,9 +2015,9 @@ ValueObjectSP ValueObject::GetSyntheticBase(uint32_t offset,
       type.GetByteSize(exe_ctx.GetBestExecutionContextScope()));
   if (!size)
     return {};
-  ValueObjectChild *synthetic_child =
-      new ValueObjectChild(*this, type, std::move(name), *size, offset, 0, 0,
-                           is_base_class, false, eAddressTypeInvalid, 0);
+  ValueObjectChild *synthetic_child = new ValueObjectChild(
+      *this, type, std::move(name), *size * UINT64_C(8), offset * INT64_C(8), 0,
+      0, is_base_class, false, eAddressTypeInvalid, 0);
   if (synthetic_child) {
     AddSyntheticChild(synthetic_child->GetName(), synthetic_child);
     synthetic_child_sp = synthetic_child->GetSP();
@@ -2869,8 +2868,8 @@ ValueObjectSP ValueObject::Dereference(Status &error) {
     return m_deref_valobj->GetSP();
 
   std::string deref_name_str;
-  uint32_t deref_byte_size = 0;
-  int32_t deref_byte_offset = 0;
+  uint64_t deref_bit_size = 0;
+  int64_t deref_bit_offset = 0;
   CompilerType compiler_type = GetCompilerType();
   uint64_t language_flags = 0;
 
@@ -2878,7 +2877,7 @@ ValueObjectSP ValueObject::Dereference(Status &error) {
 
   CompilerType deref_compiler_type;
   auto deref_compiler_type_or_err = compiler_type.GetDereferencedType(
-      &exe_ctx, deref_name_str, deref_byte_size, deref_byte_offset, this,
+      &exe_ctx, deref_name_str, deref_bit_size, deref_bit_offset, this,
       language_flags);
 
   std::string deref_error;
@@ -2889,10 +2888,10 @@ ValueObjectSP ValueObject::Dereference(Status &error) {
     LLDB_LOG(GetLog(LLDBLog::Types), "could not find child: {0}", deref_error);
   }
 
-  if (deref_compiler_type && deref_byte_size) {
+  if (deref_compiler_type && deref_bit_size) {
     m_deref_valobj =
         new ValueObjectChild(*this, deref_compiler_type, deref_name_str,
-                             deref_byte_size, deref_byte_offset, 0, 0, false,
+                             deref_bit_size, deref_bit_offset, 0, 0, false,
                              true, eAddressTypeInvalid, language_flags);
   }
 
@@ -2908,7 +2907,7 @@ ValueObjectSP ValueObject::Dereference(Status &error) {
       if (deref_compiler_type) {
         m_deref_valobj = new ValueObjectChild(
             *this, deref_compiler_type, std::move(deref_name_str),
-            deref_byte_size, deref_byte_offset, 0, 0, false, true,
+            deref_bit_size, deref_bit_offset, 0, 0, false, true,
             eAddressTypeInvalid, language_flags);
       }
     }

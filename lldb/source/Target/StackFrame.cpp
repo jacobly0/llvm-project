@@ -671,7 +671,7 @@ StackFrame::GetValueObjectForFrameVariable(const VariableSP &variable_sp,
         if (!valobj_sp) {
           if (m_variable_list_value_objects.GetSize() < num_variables)
             m_variable_list_value_objects.Resize(num_variables);
-          valobj_sp = ValueObjectVariable::Create(this, variable_sp);
+          valobj_sp = variable_sp->CreateValueObject(this);
           m_variable_list_value_objects.SetValueObjectAtIndex(var_idx,
                                                               valobj_sp);
         }
