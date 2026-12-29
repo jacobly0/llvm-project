@@ -123,7 +123,7 @@ public:
     }
 
     ValueObjectSP child_sp(struct_sp->GetSyntheticChildAtOffset(
-        child.byte_offset, child.type, true, std::move(child.name)));
+        child.bit_offset / 8, child.type, true, std::move(child.name)));
 
     return child_sp;
   }

@@ -63,6 +63,10 @@ public:
 
   virtual ConstString ConstructDemangledNameFromDWARF(const DWARFDIE &die) = 0;
 
+  virtual lldb::VariableSP
+  ParseVariableFromDWARF(const SymbolContext &sc, const DWARFDIE &die,
+                         const lldb::addr_t func_low_pc) = 0;
+
   virtual Function *ParseFunctionFromDWARF(CompileUnit &comp_unit,
                                            const DWARFDIE &die,
                                            AddressRanges ranges) = 0;

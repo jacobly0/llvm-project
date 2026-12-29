@@ -193,7 +193,9 @@ CompilerType TypeSystemClike::GetPointerDiffType(bool is_signed) {
   return CompilerType();
 }
 
-CompilerType TypeSystemClike::GetSizeType() { return CompilerType(); }
+CompilerType TypeSystemClike::GetSizeType(bool is_signed) {
+  return CompilerType();
+}
 
 unsigned TypeSystemClike::GetPtrAuthKey(lldb::opaque_compiler_type_t type) {
   return 0;
@@ -352,8 +354,8 @@ CompilerType TypeSystemClike::GetVirtualBaseClassAtIndex(
 
 llvm::Expected<CompilerType> TypeSystemClike::GetDereferencedType(
     lldb::opaque_compiler_type_t type, ExecutionContext *exe_ctx,
-    std::string &deref_name, uint32_t &deref_byte_size,
-    int32_t &deref_byte_offset, ValueObject *valobj, uint64_t &language_flags) {
+    std::string &deref_name, uint64_t &deref_bit_size,
+    int64_t &deref_bit_offset, ValueObject *valobj, uint64_t &language_flags) {
   return CompilerType();
 }
 

@@ -85,11 +85,18 @@ public:
   bool Verify(lldb::opaque_compiler_type_t type) override;
 #endif
 
+  bool IsTypeType(lldb::opaque_compiler_type_t type) override { return false; }
+
   bool IsArrayType(lldb::opaque_compiler_type_t type,
                    CompilerType *element_type, uint64_t *size,
                    bool *is_incomplete) override {
     return false;
   };
+
+  bool IsIndexableType(lldb::opaque_compiler_type_t type,
+                       bool *is_incomplete) override {
+    return false;
+  }
 
   bool IsAggregateType(lldb::opaque_compiler_type_t type) override {
     return false;
@@ -175,7 +182,7 @@ public:
     return CompilerType();
   }
 
-  CompilerType GetSizeType() override { return CompilerType(); }
+  CompilerType GetSizeType(bool is_signed) override { return CompilerType(); }
 
   unsigned GetPtrAuthKey(lldb::opaque_compiler_type_t type) override {
     return 0;
@@ -271,6 +278,10 @@ public:
   }
 
   llvm::Expected<uint64_t>
+  GetByteSize(lldb::opaque_compiler_type_t type,
+              ExecutionContextScope *exe_scope) override;
+
+  llvm::Expected<uint64_t>
   GetBitSize(lldb::opaque_compiler_type_t type,
              ExecutionContextScope *exe_scope) override;
 
@@ -328,7 +339,7 @@ public:
   llvm::Expected<CompilerType>
   GetDereferencedType(lldb::opaque_compiler_type_t type,
                       ExecutionContext *exe_ctx, std::string &deref_name,
-                      uint32_t &deref_byte_size, int32_t &deref_byte_offset,
+                      uint64_t &deref_bit_size, int64_t &deref_bit_offset,
                       ValueObject *valobj, uint64_t &language_flags) override {
     return CompilerType();
   }
@@ -354,6 +365,12 @@ public:
                                 bool omit_empty_base_classes,
                                 std::vector<uint32_t> &child_indexes) override {
     return 0;
+  }
+
+  ValueObject *GetStringPointer(lldb::opaque_compiler_type_t type,
+                                ValueObject *valobj, uint64_t *length,
+                                char *terminator) override {
+    return nullptr;
   }
 
 #ifndef NDEBUG

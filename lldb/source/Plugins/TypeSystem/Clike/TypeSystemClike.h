@@ -82,7 +82,7 @@ public:
   bool GetCompleteType(lldb::opaque_compiler_type_t type) override;
   uint32_t GetPointerByteSize() override;
   CompilerType GetPointerDiffType(bool is_signed) override;
-  CompilerType GetSizeType() override;
+  CompilerType GetSizeType(bool is_signed) override;
   unsigned GetPtrAuthKey(lldb::opaque_compiler_type_t type) override;
   unsigned GetPtrAuthDiscriminator(lldb::opaque_compiler_type_t type) override;
   bool GetPtrAuthAddressDiversity(lldb::opaque_compiler_type_t type) override;
@@ -141,7 +141,7 @@ public:
   llvm::Expected<CompilerType>
   GetDereferencedType(lldb::opaque_compiler_type_t type,
                       ExecutionContext *exe_ctx, std::string &deref_name,
-                      uint32_t &deref_byte_size, int32_t &deref_byte_offset,
+                      uint64_t &deref_bit_size, int64_t &deref_bit_offset,
                       ValueObject *valobj, uint64_t &language_flags) override;
   llvm::Expected<ChildTypeInfo>
   GetChildAtIndex(lldb::opaque_compiler_type_t type, ExecutionContext *exe_ctx,

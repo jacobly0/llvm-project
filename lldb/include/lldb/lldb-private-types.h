@@ -49,6 +49,7 @@ struct SourceLanguage {
   bool IsC() const;
   bool IsObjC() const;
   bool IsCPlusPlus() const;
+  bool IsZig() const;
   uint16_t name = 0;
   uint32_t version = 0;
 };

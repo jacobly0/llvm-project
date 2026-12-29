@@ -28,7 +28,8 @@
       defined HANDLE_DW_APPLE_ENUM_KIND ||                                     \
       defined HANDLE_DW_MSPACE ||                                              \
       defined HANDLE_DW_LLVM_LANG_DIALECT ||                                   \
-      ( defined HANDLE_DW_ASPACE && defined HANDLE_DW_ASPACE_PRED) )
+      ( defined HANDLE_DW_ASPACE && defined HANDLE_DW_ASPACE_PRED) ||        \
+      defined HANDLE_DW_ZIG_PTRSIZE )
 #error "Missing macro definition of HANDLE_DW*"
 #endif
 
@@ -91,7 +92,7 @@
 #endif
 
 #ifndef HANDLE_DW_LNE
-#define HANDLE_DW_LNE(ID, NAME)
+#define HANDLE_DW_LNE(ID, NAME, VERSION, VENDOR)
 #endif
 
 #ifndef HANDLE_DW_LNCT
@@ -168,6 +169,10 @@
 
 #ifndef HANDLE_DW_ASPACE_PRED
 #define HANDLE_DW_ASPACE_PRED(ID, NAME, PRED)
+#endif
+
+#ifndef HANDLE_DW_ZIG_PTRSIZE
+#define HANDLE_DW_ZIG_PTRSIZE(ID, NAME)
 #endif
 
 HANDLE_DW_TAG(0x0000, null, 2, DWARF, DW_KIND_NONE)
@@ -312,6 +317,10 @@ HANDLE_DW_TAG(0xb001, BORLAND_Delphi_string, 0, BORLAND, DW_KIND_TYPE)
 HANDLE_DW_TAG(0xb002, BORLAND_Delphi_dynamic_array, 0, BORLAND, DW_KIND_TYPE)
 HANDLE_DW_TAG(0xb003, BORLAND_Delphi_set, 0, BORLAND, DW_KIND_TYPE)
 HANDLE_DW_TAG(0xb004, BORLAND_Delphi_variant, 0, BORLAND, DW_KIND_TYPE)
+
+// Zig extensions
+HANDLE_DW_TAG(0xfdb1, ZIG_padding, 0, ZIG, DW_KIND_NONE)
+HANDLE_DW_TAG(0xfdb2, ZIG_comptime_value, 0, ZIG, DW_KIND_NONE)
 
 // Attributes.
 HANDLE_DW_AT(0x01, sibling, 2, DWARF)
@@ -609,6 +618,17 @@ HANDLE_DW_AT(0x2902, GO_elem, 0, GO)
 HANDLE_DW_AT(0x2903, GO_embedded_field, 0, GO)
 HANDLE_DW_AT(0x2904, GO_runtime_type, 0, GO)
 
+// Zig extensions.
+HANDLE_DW_AT(0x2ccd, ZIG_parent, 0, ZIG)
+HANDLE_DW_AT(0x2cce, ZIG_padding, 0, ZIG)
+HANDLE_DW_AT(0x2cd0, ZIG_relative_decl, 0, ZIG)
+HANDLE_DW_AT(0x2cd1, ZIG_decl_line_relative, 0, ZIG)
+HANDLE_DW_AT(0x2cd2, ZIG_comptime_value, 0, ZIG)
+HANDLE_DW_AT(0x2cd3, ZIG_call_line_relative, 0, ZIG)
+HANDLE_DW_AT(0x2ce1, ZIG_pointer_size, 0, ZIG)
+HANDLE_DW_AT(0x2ce2, ZIG_sentinel, 0, ZIG)
+HANDLE_DW_AT(0x2ce3, ZIG_allowzero, 0, ZIG)
+
 HANDLE_DW_AT(0x3210, UPC_threads_scaled, 0, UPC)
 
 HANDLE_DW_AT(0x393e, IBM_wsa_addr, 0, IBM)
@@ -680,6 +700,11 @@ HANDLE_DW_ASPACE_PRED(AMDGPU::DWARFAS::REGION, AMDGPU_region, SELECT_AMDGPU)
 HANDLE_DW_ASPACE_PRED(AMDGPU::DWARFAS::LOCAL, AMDGPU_local, SELECT_AMDGPU)
 HANDLE_DW_ASPACE_PRED(AMDGPU::DWARFAS::PRIVATE_LANE, AMDGPU_private_lane, SELECT_AMDGPU)
 HANDLE_DW_ASPACE_PRED(AMDGPU::DWARFAS::PRIVATE_WAVE, AMDGPU_private_wave, SELECT_AMDGPU)
+
+HANDLE_DW_ZIG_PTRSIZE(0x0, one)
+HANDLE_DW_ZIG_PTRSIZE(0x1, many)
+HANDLE_DW_ZIG_PTRSIZE(0x2, slice)
+HANDLE_DW_ZIG_PTRSIZE(0x3, c)
 
 // Apple extensions.
 
@@ -1236,11 +1261,16 @@ HANDLE_DW_CC(0xd0, LLVM_RISCVVLSCall)
 HANDLE_DW_CC(0xff, GDB_IBM_OpenCL)
 
 // Line Number Extended Opcode Encodings
-HANDLE_DW_LNE(0x01, end_sequence)
-HANDLE_DW_LNE(0x02, set_address)
-HANDLE_DW_LNE(0x03, define_file)
-// New in DWARF v4:
-HANDLE_DW_LNE(0x04, set_discriminator)
+HANDLE_DW_LNE(0x01, end_sequence, 2, DWARF)
+HANDLE_DW_LNE(0x02, set_address, 2, DWARF)
+HANDLE_DW_LNE(0x03, define_file, 2, DWARF)
+HANDLE_DW_LNE(0x04, set_discriminator, 4, DWARF)
+
+// Zig extensions
+HANDLE_DW_LNE(0xec, ZIG_set_decl_ref, 0, ZIG)
+HANDLE_DW_LNE(0xed, ZIG_set_source_decl_ref, 0, ZIG)
+HANDLE_DW_LNE(0xee, ZIG_set_decl, 0, ZIG)
+HANDLE_DW_LNE(0xef, ZIG_set_source_decl, 0, ZIG)
 
 // Line Number Standard Opcode Encodings.
 HANDLE_DW_LNS(0x00, extended_op)
@@ -1491,3 +1521,4 @@ HANDLE_DW_SECT(8, RNGLISTS)
 #undef HANDLE_DW_LLVM_LANG_DIALECT
 #undef HANDLE_DW_ASPACE
 #undef HANDLE_DW_ASPACE_PRED
+#undef HANDLE_DW_ZIG_PTRSIZE

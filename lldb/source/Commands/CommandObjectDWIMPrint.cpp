@@ -164,7 +164,8 @@ void CommandObjectDWIMPrint::DoExecute(StringRef command,
         expr, eval_options.GetUseDynamic(),
         StackFrame::eExpressionPathOptionsAllowDirectIVarAccess |
             StackFrame::eExpressionPathOptionsDisallowGlobals,
-        var_sp, status, lldb::eDILModeSimple);
+        var_sp, status,
+        language.IsZig() ? lldb::eDILModeZig : lldb::eDILModeSimple);
     if (valobj_sp && status.Success() && valobj_sp->GetError().Success()) {
       if (!suppress_result) {
         if (auto persisted_valobj = valobj_sp->Persist())

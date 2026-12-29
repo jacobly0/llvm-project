@@ -274,7 +274,7 @@ void CompileUnit::ResolveSymbolContext(
   // "file_spec" has an empty directory, then only compare the basenames when
   // finding file indexes
   bool file_spec_matches_cu_file_spec =
-      FileSpec::Match(file_spec, this->GetPrimaryFile());
+      FileSpec::Match(file_spec, GetPrimaryFile());
 
   // If we are not looking for inlined functions and our file spec doesn't
   // match then we are done...

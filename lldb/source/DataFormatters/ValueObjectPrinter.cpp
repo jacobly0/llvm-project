@@ -586,6 +586,13 @@ void ValueObjectPrinter::PrintChildrenPreamble(bool value_printed,
       } else if (value_printed || summary_printed || ShouldShowName()) {
         m_stream->PutChar(' ');
       }
+      lldb::LanguageType lang_type =
+          (m_options.m_varformat_language == lldb::eLanguageTypeUnknown)
+              ? GetMostSpecializedValue().GetPreferredDisplayLanguage()
+              : m_options.m_varformat_language;
+      if (lang_type == lldb::eLanguageTypeZig &&
+          !GetMostSpecializedValue().GetCompilerType().IsTypeType())
+        m_stream->PutChar('.');
       m_stream->PutCString("{\n");
     }
     m_stream->IndentMore();
@@ -722,6 +729,10 @@ void ValueObjectPrinter::PrintChildren(
     return;
   }
   uint32_t num_children = *num_children_or_err;
+  lldb::LanguageType lang_type =
+      (m_options.m_varformat_language == lldb::eLanguageTypeUnknown)
+          ? synth_valobj.GetPreferredDisplayLanguage()
+          : m_options.m_varformat_language;
   if (num_children) {
     bool any_children_printed = false;
 
@@ -742,10 +753,13 @@ void ValueObjectPrinter::PrintChildren(
       PrintChildrenPostamble(print_dotdotdot);
     else {
       if (ShouldPrintEmptyBrackets(value_printed, summary_printed)) {
-        if (ShouldPrintValueObject())
-          m_stream->PutCString(" {}\n");
-        else
+        if (!ShouldPrintValueObject())
           m_stream->EOL();
+        else if (lang_type == lldb::eLanguageTypeZig &&
+                 !synth_valobj.GetCompilerType().IsTypeType())
+          m_stream->PutCString(" .{}\n");
+        else
+          m_stream->PutCString(" {}\n");
       } else
         m_stream->EOL();
     }
@@ -757,6 +771,9 @@ void ValueObjectPrinter::PrintChildren(
       if (GetMostSpecializedValue().DoesProvideSyntheticValue() ||
           !ShouldExpandEmptyAggregates())
         m_stream->PutCString("\n");
+      else if (lang_type == lldb::eLanguageTypeZig &&
+               !synth_valobj.GetCompilerType().IsTypeType())
+        m_stream->PutCString(" .{}\n");
       else
         m_stream->PutCString(" {}\n");
     }

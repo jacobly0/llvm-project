@@ -654,8 +654,8 @@ public:
                         Type::ResolveState compiler_type_resolve_state,
                         uint32_t opaque_payload = 0) override {
     lldb::TypeSP type_sp(new Type(uid, this, std::move(name), byte_size,
-                                  context, encoding_uid, encoding_uid_type,
-                                  decl, compiler_qual_type,
+                                  std::nullopt, context, encoding_uid,
+                                  encoding_uid_type, decl, compiler_qual_type,
                                   compiler_type_resolve_state, opaque_payload));
     m_type_list.Insert(type_sp);
     return type_sp;
